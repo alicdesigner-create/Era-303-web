@@ -131,6 +131,100 @@ document.addEventListener('DOMContentLoaded', () => {
     fadeEls.forEach(el => observer.observe(el));
   }
 
+  /* ---- Parallax ----
+     Layers move at different speeds while scrolling. Uses the CSS
+     `translate` property (not `transform`) so it never fights the hover
+     and fade-up effects, and works on iOS/Android where
+     background-attachment: fixed does not. Skipped entirely for visitors
+     who ask their device for reduced motion; toned down on small screens. */
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const wide = window.matchMedia('(min-width: 768px)');
+    const hero = document.querySelector('.hero');
+    const heroVideo = hero && hero.querySelector('.hero-video');
+    const heroContent = hero && hero.querySelector('.hero-content');
+    const pageHero = document.querySelector('.page-hero');
+    const pageDecor = pageHero && pageHero.querySelector('.page-hero-decor');
+    const pageContent = pageHero && pageHero.querySelector('.container');
+    const ctaLayers = [...document.querySelectorAll('.cta-banner .parallax-bg')];
+
+    // Gentle depth on section titles everywhere, and a staggered drift on
+    // service cards (wide screens only, where they sit side by side).
+    document.querySelectorAll('.section-header').forEach(el => {
+      if (!el.dataset.parallax) el.dataset.parallax = '0.05';
+    });
+    document.querySelectorAll('.services-grid').forEach(grid => {
+      [...grid.children].forEach((card, i) => {
+        card.dataset.parallaxWide = i % 2 ? '0.06' : '0.025';
+      });
+    });
+    const floaters = [...document.querySelectorAll('[data-parallax], [data-parallax-wide]')];
+
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const y = window.scrollY;
+      const vh = window.innerHeight;
+      const k = wide.matches ? 1 : 0.6;
+
+      if (hero) {
+        const h = hero.offsetHeight;
+        if (y < h + 100) {
+          if (heroVideo) heroVideo.style.translate = `0 ${(y * 0.4).toFixed(1)}px`;
+          if (heroContent) {
+            heroContent.style.translate = `0 ${(y * 0.16 * k).toFixed(1)}px`;
+            // Only fade on wide screens: on phones the hero content is taller
+            // than the screen, and the estimate cards must stay readable.
+            heroContent.style.opacity = wide.matches
+              ? Math.max(0, 1 - Math.max(0, y - h * 0.3) / (h * 0.6)).toFixed(3)
+              : '';
+          }
+        }
+      }
+
+      if (pageHero) {
+        const h = pageHero.offsetHeight;
+        if (y < h + 100) {
+          if (pageDecor) pageDecor.style.translate = `0 ${(y * 0.35).toFixed(1)}px`;
+          if (pageContent) {
+            pageContent.style.translate = `0 ${(y * 0.15 * k).toFixed(1)}px`;
+            pageContent.style.opacity = Math.max(0, 1 - y / (h * 1.1)).toFixed(3);
+          }
+        }
+      }
+
+      ctaLayers.forEach(layer => {
+        const box = layer.parentElement.getBoundingClientRect();
+        if (box.bottom < -100 || box.top > vh + 100) return;
+        // -1 when the banner is near the top of the screen, +1 near the bottom
+        const p = (box.top + box.height / 2 - vh / 2) / (vh / 2 + box.height / 2);
+        layer.style.translate = `0 ${(-p * box.height * 0.18).toFixed(1)}px`;
+      });
+
+      floaters.forEach(el => {
+        const speed = el.dataset.parallaxWide !== undefined
+          ? (wide.matches ? parseFloat(el.dataset.parallaxWide) : 0)
+          : parseFloat(el.dataset.parallax) * k;
+        if (!speed) {
+          if (el._parallaxY) { el.style.translate = ''; el._parallaxY = 0; }
+          return;
+        }
+        const r = el.getBoundingClientRect();
+        // Measure from where the element would be without our offset
+        const top = r.top - (el._parallaxY || 0);
+        if (top > vh + 200 || top + r.height < -200) return;
+        const p = Math.max(-1, Math.min(1, (top + r.height / 2 - vh / 2) / vh));
+        el._parallaxY = -p * speed * vh;
+        el.style.translate = `0 ${el._parallaxY.toFixed(1)}px`;
+      });
+    };
+    const requestUpdate = () => {
+      if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    };
+    window.addEventListener('scroll', requestUpdate, { passive: true });
+    window.addEventListener('resize', requestUpdate);
+    update();
+  }
+
   /* ---- Generic Formspree submit helper ----
      Used by the main contact form and both calculator lead-capture
      forms. Sends JSON via fetch so we can show an inline "thank you"
